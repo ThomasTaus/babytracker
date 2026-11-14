@@ -1,19 +1,60 @@
-# Secrets — never commit these
-*serviceAccountKey*.json
-*firebase-adminsdk*.json
+# Diese Datei ist in BabyTracker und jt-forever identisch – Änderungen in beiden nachziehen.
+
+# Abhängigkeiten / Build
+node_modules/
+dist/
+dev-dist/
+
+# Secrets – niemals committen
 .env
 .env.*
+!.env.example
+*service-account*.json
+*serviceAccount*.json
+*serviceAccountKey*.json
+*firebase-adminsdk*.json
+*-firebase-adminsdk-*.json
+# Schlüssel aus der Google-Cloud-Konsole heißen "<projekt-id>-<hex>.json"
+jt-forever-*.json
+*.pem
+*.key
+*.p12
 firebase.pw.txt
 *.pw.txt
 
-# Node
-node_modules/
+# Echte Daten (z. B. Gästeliste)
+*.csv
+*.xlsx
+*.xls
+guests/
+data/
 
-# Local admin/testing scripts (run against the live bot account) — not for the public repo
+# Lokale Admin-/Testskripte (laufen gegen echte Konten) – nicht fürs Repo
 admin-scripts/
 
 # Test-Harness: lokale Kopie der App mit ausgetauschter Firebase-Anbindung.
-# Wird vor jedem Test erzeugt und danach geloescht - nie committen.
+# Wird vor jedem Test erzeugt und danach gelöscht – nie committen.
 index.test.html
 test-firebase-stub.js
 *.test.html
+
+# Firebase
+.firebase/
+*-debug.log
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+
+# Claude: Projektnotizen, Erinnerungen und lokale Einstellungen bleiben lokal
+CLAUDE.md
+CLAUDE.local.md
+MEMORY.md
+memory/
+.claude/
+.claude/settings.local.json
+
+# Editor / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

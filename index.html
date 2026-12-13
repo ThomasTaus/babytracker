@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="de">
 <head>
 <meta charset="UTF-8">
@@ -143,6 +143,21 @@
   #screen-entwicklung .e-tile-num small { font-family: 'Work Sans', sans-serif; font-size: 12px; font-weight: 500; color: var(--text-muted); margin-left: 2px; }
   #screen-entwicklung .e-card { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; }
   #screen-entwicklung .e-chart text { font-family: 'Work Sans', sans-serif; font-size: 9.5px; font-weight: 600; fill: var(--text-muted); }
+  /* Antippen/Wischen im Wachstumsdiagramm wie im Analyse-Bereich: Linie und
+     Punkt auf der Messung, darüber ein schwebendes Label. */
+  #screen-entwicklung .e-chart-wrap { position: relative; }
+  #screen-entwicklung svg.e-chart { touch-action: pan-y; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  #screen-entwicklung .e-chart .sc-line, #screen-entwicklung .e-chart .sc-dot { pointer-events: none; }
+  #screen-entwicklung .e-chart .e-endval { transition: opacity .16s ease; }
+  #screen-entwicklung .e-chart.has-sel .e-endval { opacity: 0; }
+  #screen-entwicklung .e-tip {
+    position: absolute; bottom: calc(100% - 8px); left: 0; z-index: 3;
+    background: var(--accent-strong); color: white;
+    border-radius: 11px; padding: 7px 11px 8px; pointer-events: none;
+    box-shadow: 0 6px 18px oklch(0% 0 0 / 0.18); white-space: nowrap;
+  }
+  #screen-entwicklung .e-tip-v { font-family: 'Fredoka', sans-serif; font-size: 15px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  #screen-entwicklung .e-tip-s { font-size: 11px; font-weight: 600; color: oklch(100% 0 0 / 0.78); margin-top: 1px; }
   #screen-entwicklung .e-axis-unit { text-align: right; font-size: 10px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-muted); margin-top: 2px; }
   #screen-entwicklung .e-row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
   #screen-entwicklung .e-row:last-child { border-bottom: none; }
@@ -1711,7 +1726,7 @@ async function guardWrite(promise) {
 // keine Maske mehr offen ist. Offline oder ohne Datei bleibt alles, wie es ist.
 // Bei jedem Push APP_RELEASE und version.json gemeinsam hochzählen.
 // (APP_VERSION oben bleibt die Fassung, die die Firestore-Regeln prüfen.)
-const APP_RELEASE = 21;
+const APP_RELEASE = 22;
 const RELEASE_RELOAD_KEY = 'bt-release-reload';
 let releaseReloadPending = 0;
 let releaseCheckRunning = false;
@@ -11004,9 +11019,13 @@ const ENT_SUGGESTIONS = [
 const ENT_NEXT_COUNT = 4;
 const ENT_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+// Zuletzt gezeichnetes Wachstumsdiagramm: Messungen mit ihrer Lage in der
+// Zeichnung (für Antippen/Wischen, entApplySel).
+let entChart = null;
 const entState = {
   view: 'wachstum',
   metric: 'w',
+  sel: null,          // markierte Messung im Diagramm (Dokument-Id)
   messung: null,      // offener Dialog „Messung eintragen"
   meilenstein: null,  // offener Dialog „Meilenstein eintragen"
   focusName: false,   // Namensfeld nach dem Öffnen einmal fokussieren
@@ -11140,7 +11159,7 @@ async function loadEntwicklung() {
 function entGrowthChart(k) {
   const M = ENT_METRIC[k];
   const origin = entOrigin();
-  const pts = entState.measurements.filter((m) => m[k] != null).map((m) => ({ wk: entWeeks(m.date, origin), v: m[k] })).filter((p) => p.wk >= 0).sort((a, b) => a.wk - b.wk);
+  const pts = entState.measurements.filter((m) => m[k] != null).map((m) => ({ wk: entWeeks(m.date, origin), v: m[k], id: m.id, date: m.date })).filter((p) => p.wk >= 0).sort((a, b) => a.wk - b.wk);
   // Die Zeitachse reicht von der Geburt bis heute bzw. bis zur jüngsten
   // Messung; eine feste Achse wäre in den ersten Lebenswochen fast leer.
   const axis = entXAxis(Math.max(0, entWeeks(isoDate(new Date()), origin), pts.length ? pts[pts.length - 1].wk : 0));
@@ -11156,7 +11175,9 @@ function entGrowthChart(k) {
   const yA = seen.length ? entYAxis(Math.min.apply(null, seen), Math.max.apply(null, seen)) : { min: 0, max: 1, ticks: [], dec: 0 };
   const Y = (v) => 118 - (v - yA.min) / (yA.max - yA.min) * 108;
   const line = (arr) => samples.map((w, i) => (i ? 'L' : 'M') + X(w).toFixed(1) + ' ' + Y(entWhoAt(arr, w)).toFixed(1)).join(' ');
-  let s = '<div><svg class="e-chart" viewBox="0 0 300 142" style="display:block; width:100%; height:auto;" role="img" aria-label="' + M.title + '">';
+  // Für Antippen/Wischen: wo jede Messung in der Zeichnung liegt.
+  entChart = { metric: k, pts: pts.map((p) => ({ id: p.id, date: p.date, v: p.v, x: X(p.wk), y: Y(p.v) })) };
+  let s = '<div><div class="e-chart-wrap"><div class="e-tip" hidden></div><svg class="e-chart" viewBox="0 0 300 142" style="display:block; width:100%; height:auto;" role="img" aria-label="' + M.title + '">';
   if (who) {
     const band = line(who[2]) + ' ' + samples.slice().reverse().map((w) => 'L' + X(w).toFixed(1) + ' ' + Y(entWhoAt(who[0], w)).toFixed(1)).join(' ') + ' Z';
     s += '<path d="' + band + '" fill="var(--accent-soft)"/>';
@@ -11182,10 +11203,106 @@ function entGrowthChart(k) {
     // den Zahlen der Werteachse; dann nach rechts kippen.
     const lx = X(last.wk);
     const lRight = lx < 52;
-    s += '<text x="' + (lx + (lRight ? 6 : -6)).toFixed(1) + '" y="' + (Y(last.v) - 8).toFixed(1) + '" text-anchor="' + (lRight ? 'start' : 'end') + '" style="fill:var(--accent-strong); font-size:11px; font-weight:700;">' + entNum(last.v, M.dec) + '</text>';
+    s += '<text class="e-endval" x="' + (lx + (lRight ? 6 : -6)).toFixed(1) + '" y="' + (Y(last.v) - 8).toFixed(1) + '" text-anchor="' + (lRight ? 'start' : 'end') + '" style="fill:var(--accent-strong); font-size:11px; font-weight:700;">' + entNum(last.v, M.dec) + '</text>';
   }
-  return s + '</svg><div class="e-axis-unit">' + entXUnit(axis.step) + '</div></div>';
+  // Markierung wie im Analyse-Bereich (SEC_MARKER): Linie von oben bis zum
+  // Punkt, wird beim Wischen nur verschoben.
+  s += '<g class="sc" style="display:none"><line class="sc-line" x1="0" y1="8" x2="0" y2="0" stroke="oklch(27% 0.006 250)" stroke-width="1.4"/>' +
+    '<circle class="sc-dot" cx="0" cy="0" r="4" fill="oklch(27% 0.006 250)" stroke="white" stroke-width="2"/></g>';
+  return s + '</svg></div><div class="e-axis-unit">' + entXUnit(axis.step) + '</div></div>';
 }
+
+// Markierte Messung (entState.sel = Dokument-Id) ins Diagramm übertragen.
+// Die Id gilt über Gewicht/Größe/Kopfumfang hinweg: wer beim Gewicht eine
+// Messung antippt und auf Größe wechselt, sieht dort dieselbe – sofern sie
+// einen Größenwert hat.
+function entApplySel() {
+  const svgEl = entBodyEl.querySelector('svg.e-chart');
+  if (!svgEl || !entChart) return;
+  const wrap = svgEl.parentElement, tip = wrap.querySelector('.e-tip'), sc = svgEl.querySelector('.sc');
+  const p = entState.sel ? entChart.pts.find((q) => q.id === entState.sel) : null;
+  svgEl.classList.toggle('has-sel', !!p);
+  if (!p) { sc.style.display = 'none'; tip.hidden = true; return; }
+  const M = ENT_METRIC[entChart.metric];
+  sc.style.display = '';
+  const ln = sc.querySelector('.sc-line'), dot = sc.querySelector('.sc-dot');
+  ln.setAttribute('x1', p.x); ln.setAttribute('x2', p.x); ln.setAttribute('y2', p.y);
+  dot.setAttribute('cx', p.x); dot.setAttribute('cy', p.y);
+  const birth = entBirth();
+  const wk = birth ? Math.max(0, Math.floor(entWeeks(p.date, birth))) : null;
+  tip.hidden = false;
+  tip.innerHTML = '<div class="e-tip-v">' + entNum(p.v, M.dec) + ' ' + M.unit + '</div>' +
+    '<div class="e-tip-s">' + new Date(p.date + 'T00:00:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'long' }) +
+    (wk !== null ? ' · mit ' + wk + (wk === 1 ? ' Woche' : ' Wochen') : '') + '</div>';
+  positionAnalyseTip(tip, wrap, svgEl, p.x);
+}
+
+// Nächstgelegene Messung zur Fingerposition (nur waagerecht, wie im Analyse-Bereich).
+function entIndexAt(svgEl, clientX) {
+  const vx = svgViewX(svgEl, clientX);
+  let best = -1, bd = Infinity;
+  entChart.pts.forEach((p, i) => { const d = Math.abs(p.x - vx); if (d < bd) { bd = d; best = i; } });
+  return best;
+}
+
+function entPickAt(svgEl, clientX, toggle) {
+  const i = entIndexAt(svgEl, clientX);
+  if (i < 0) return;
+  const id = entChart.pts[i].id;
+  if (entState.sel === id) { if (!toggle) return; entState.sel = null; }
+  else entState.sel = id;
+  entApplySel();
+}
+
+// Gestenerkennung wie in wireAnalyseScrubbing: mit dem Finger erst festlegen,
+// wenn die Richtung klar ist – sonst markiert schon das Scrollen über das
+// Diagramm hinweg eine Messung.
+(function wireEntScrubbing() {
+  let scrub = null;
+  entBodyEl.addEventListener('pointerdown', (e) => {
+    const svgEl = e.target.closest && e.target.closest('svg.e-chart');
+    if (!svgEl || !entChart || !entChart.pts.length) return;
+    const mouse = e.pointerType === 'mouse';
+    const i = entIndexAt(svgEl, e.clientX);
+    const same = i >= 0 && entChart.pts[i].id === entState.sel;
+    scrub = { svgEl, startX: e.clientX, startY: e.clientY, locked: mouse && !same };
+    if (mouse && !same) entPickAt(svgEl, e.clientX, false);
+  });
+  entBodyEl.addEventListener('pointermove', (e) => {
+    if (!scrub) return;
+    if (!scrub.locked) {
+      const dx = Math.abs(e.clientX - scrub.startX), dy = Math.abs(e.clientY - scrub.startY);
+      if (dy > 10 && dy > dx * 1.2) { scrub = null; return; }
+      if (dx < 6) return;
+      scrub.locked = true;
+    }
+    if (scrub.svgEl.isConnected) entPickAt(scrub.svgEl, e.clientX, false);
+  });
+  entBodyEl.addEventListener('pointercancel', () => { scrub = null; });
+  window.addEventListener('pointerup', () => {
+    const s = scrub;
+    scrub = null;
+    // Kurzer Tipp: jetzt markieren, auf der markierten Messung wieder aufheben.
+    if (s && !s.locked && s.svgEl.isConnected) entPickAt(s.svgEl, s.startX, true);
+  });
+  // Ein Tipp irgendwo anders (nicht Scrollen, nicht auf einen Knopf der
+  // Seite – die Kacheln nehmen die Markierung mit) schließt das Label.
+  let down = null;
+  document.addEventListener('pointerdown', (e) => {
+    down = null;
+    if (!entState.sel || !e.target.closest) return;
+    if (e.target.closest('svg.e-chart') || e.target.closest('#entwicklung-body [data-ent-act]')) return;
+    down = { x: e.clientX, y: e.clientY };
+  }, true);
+  document.addEventListener('pointercancel', () => { down = null; }, true);
+  document.addEventListener('pointerup', (e) => {
+    const d = down;
+    down = null;
+    if (!d || Math.abs(e.clientX - d.x) > 10 || Math.abs(e.clientY - d.y) > 10) return;
+    entState.sel = null;
+    entApplySel();
+  }, true);
+})();
 
 function entSubtitle() {
   const p = readProfil();
@@ -11293,6 +11410,9 @@ function renderEntwicklung() {
       '<div style="display:flex; flex-direction:column; gap:10px;"><div class="e-lbl">Historie</div>' +
         (hist ? '<div class="e-card" style="padding:16px 14px 16px 18px; display:flex; flex-direction:column;">' + hist + '</div>' : '<div style="font-size:13px; color:var(--text-muted);">Noch keine Messungen eingetragen.</div>') +
       '</div>';
+    entBodyEl.innerHTML = body;
+    entApplySel();
+    return;
   } else {
     const nextIdx = ENT_SUGGESTIONS.map((m, i) => i).filter((i) => !entSuggestionDone(ENT_SUGGESTIONS[i].name)).slice(0, ENT_NEXT_COUNT);
     const next = nextIdx.length

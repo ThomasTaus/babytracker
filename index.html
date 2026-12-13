@@ -1711,7 +1711,7 @@ async function guardWrite(promise) {
 // keine Maske mehr offen ist. Offline oder ohne Datei bleibt alles, wie es ist.
 // Bei jedem Push APP_RELEASE und version.json gemeinsam hochzählen.
 // (APP_VERSION oben bleibt die Fassung, die die Firestore-Regeln prüfen.)
-const APP_RELEASE = 20;
+const APP_RELEASE = 21;
 const RELEASE_RELOAD_KEY = 'bt-release-reload';
 let releaseReloadPending = 0;
 let releaseCheckRunning = false;
@@ -7892,7 +7892,7 @@ function buildAnalyseDaysUntilYesterday(count) {
 // Kennzahlen aus genau den Feldern, die auch die Bereiche anzeigen; Trends aus
 // den Tageswerten der letzten 14 abgeschlossenen Tage, nach denselben Regeln
 // (analysePerDay, Nacht nur mit Einträgen).
-function computeAnalyseOverview(feedings, diapers, sleeps, diaperTotal, bottleTotalMl) {
+function computeAnalyseOverview(feedings, diapers, sleeps, diaperTotal, bottleTotalMl, sleepAllTime) {
   const now = new Date();
   const { days: week } = buildAnalyseDayBuckets(null);
   const f = computeFuetternAnalysis(week, analyseBucketByDay(fuetternWithRunning(feedings, now), week));
@@ -7924,6 +7924,7 @@ function computeAnalyseOverview(feedings, diapers, sleeps, diaperTotal, bottleTo
     ],
     windelnAllTime: diaperTotal,
     fuetternAllTimeMl: bottleTotalMl,
+    schlafenAllTime: sleepAllTime || null,
     schlafen: [
       { v: s.avgNightHExact + s.avgNapHExact, t: trend(sD, (b) => (b.hasNight ? b.nightMinutes / 60 + nap(b) : null)) },
       { v: s.avgNightHExact, t: trend(sD, (b) => (b.hasNight ? b.nightMinutes / 60 : null)) },
@@ -7986,13 +7987,26 @@ function analyseOvKpi(k, def, index) {
     '<span class="a-ov-num">' + num + '</span><span class="a-ov-cap">' + def.cap + '</span></button>';
 }
 
+// „51 von 90 Tagen geschlafen". Die größere Einheit gilt, sobald der Schlaf
+// darin mindestens 20 ergibt — dann macht die Rundung höchstens 2,5 % aus.
+// Beide Zahlen stehen immer in derselben Einheit; ein Monat ist 1/12 Jahr.
+const ANALYSE_SLEEP_UNITS = [['Stunden', 1], ['Tagen', 24], ['Wochen', 168], ['Monaten', 730.5]];
+function analyseSleepAllTimeText(a) {
+  let unit = ANALYSE_SLEEP_UNITS[0];
+  ANALYSE_SLEEP_UNITS.forEach((u) => { if (a.sleepH / u[1] >= 20) unit = u; });
+  const n = (h) => Math.round(h / unit[1]).toLocaleString('de-DE');
+  return '<b>' + n(a.sleepH) + '</b> von ' + n(a.lifeH) + ' ' + unit[0] + ' geschlafen';
+}
+
 function analyseOvCard(target, o) {
   const def = ANALYSE_OV_DEFS[target], c = def.c;
   // Gesamtwerte seit Beginn der Aufzeichnung; Milch auf ganze Liter gerundet.
   const sub = target === 'windeln' && o.windelnAllTime !== null
     ? '<span class="a-ov-sub"><b>' + o.windelnAllTime.toLocaleString('de-DE') + '</b> Windeln insgesamt</span>'
     : target === 'fuettern' && o.fuetternAllTimeMl !== null
-    ? '<span class="a-ov-sub"><b>' + Math.round(o.fuetternAllTimeMl / 1000).toLocaleString('de-DE') + '</b> Liter Milch insgesamt</span>' : '';
+    ? '<span class="a-ov-sub"><b>' + Math.round(o.fuetternAllTimeMl / 1000).toLocaleString('de-DE') + '</b> Liter Milch insgesamt</span>'
+    : target === 'schlafen' && o.schlafenAllTime
+    ? '<span class="a-ov-sub">' + analyseSleepAllTimeText(o.schlafenAllTime) + '</span>' : '';
   return '<div class="a-ov-card" data-ov="' + target + '" style="--ov-soft:' + c.soft + '; --ov-strong:' + c.strong + '; --ov-fill:' + c.fill + ';">' +
     '<div class="a-ov-top"><div class="a-ov-id">' +
       '<div class="a-ov-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + def.icon + '</svg></div>' +
@@ -8094,8 +8108,21 @@ async function loadAnalyseOverviewNow() {
     bottleTotalMl = 0;
     entryStore.docs.feedings.forEach((f) => { if (f.type === 'bottle') bottleTotalMl += Number(f.amount) || 0; });
   }
+  // Aller Schlaf seit der Geburt (überlappende Spannen einmal) und die
+  // Lebenszeit bis jetzt — ohne Geburtsdatum keine Zeile.
+  let sleepAllTime = null;
+  const birth = readProfil().birth;
+  if (store && birth && entryStore.docs.naps && entryStore.docs.nightWakeups) {
+    const nowMs = Date.now();
+    const lifeMs = nowMs - new Date(birth + 'T00:00:00').getTime();
+    if (lifeMs > 0) {
+      const spans = analyseSleepSpans([...entryStore.docs.naps.values()], [...entryStore.docs.nightWakeups.values()], new Date(nowMs));
+      const sleepMs = mergeSleepSpans(spans).reduce((sum, [s, e]) => sum + Math.max(0, Math.min(e, nowMs) - s), 0);
+      sleepAllTime = { sleepH: sleepMs / 3600000, lifeH: lifeMs / 3600000 };
+    }
+  }
   const sleeps = analyseSleepSpans(naps, nights, new Date());
-  analyseOverview = computeAnalyseOverview(feedings, diapers, sleeps, diaperTotal, bottleTotalMl);
+  analyseOverview = computeAnalyseOverview(feedings, diapers, sleeps, diaperTotal, bottleTotalMl, sleepAllTime);
   analyseOverviewKey = key;
   updateAnalyseOverview();
 }

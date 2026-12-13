@@ -145,6 +145,16 @@
   #screen-entwicklung .e-chart text { font-family: 'Work Sans', sans-serif; font-size: 9.5px; font-weight: 600; fill: var(--text-muted); }
   /* Antippen/Wischen im Wachstumsdiagramm wie im Analyse-Bereich: Linie und
      Punkt auf der Messung, darüber ein schwebendes Label. */
+  #screen-entwicklung .e-chart-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
+  #screen-entwicklung .e-chart-ttl { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  #screen-entwicklung .e-legend { display: flex; gap: 8px; font-size: 10.5px; color: var(--text-muted); font-weight: 600; white-space: nowrap; flex-shrink: 0; }
+  #screen-entwicklung .e-legend i { display: inline-block; width: 10px; border-radius: 2px; margin-right: 4px; }
+  #screen-entwicklung .e-lg-line { height: 3px; vertical-align: 2px; background: var(--accent-strong); }
+  #screen-entwicklung .e-lg-band { height: 8px; background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-light); }
+  /* Umschalter Wert | Perzentil, klein wie im Mockup (A4) */
+  #screen-entwicklung .e-mode { display: flex; background: var(--surface-alt); border-radius: 10px; padding: 3px; gap: 3px; flex-shrink: 0; }
+  #screen-entwicklung .e-mode button { border: none; background: none; padding: 4px 9px; border-radius: 8px; font-size: 11.5px; font-weight: 600; color: var(--text-muted); cursor: pointer; }
+  #screen-entwicklung .e-mode button.on { background: var(--accent); color: white; }
   #screen-entwicklung .e-chart-wrap { position: relative; }
   #screen-entwicklung svg.e-chart { touch-action: pan-y; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   #screen-entwicklung .e-chart .sc-line, #screen-entwicklung .e-chart .sc-dot { pointer-events: none; }
@@ -1726,7 +1736,7 @@ async function guardWrite(promise) {
 // keine Maske mehr offen ist. Offline oder ohne Datei bleibt alles, wie es ist.
 // Bei jedem Push APP_RELEASE und version.json gemeinsam hochzählen.
 // (APP_VERSION oben bleibt die Fassung, die die Firestore-Regeln prüfen.)
-const APP_RELEASE = 23;
+const APP_RELEASE = 24;
 const RELEASE_RELOAD_KEY = 'bt-release-reload';
 let releaseReloadPending = 0;
 let releaseCheckRunning = false;
@@ -10972,45 +10982,22 @@ profilNightSaveBtn.addEventListener('click', async () => {
 // WHO Child Growth Standards, aus den LMS-Parametern gerechnet
 // (X = M * (1 + L*S*z)^(1/L), z = ±1,96). Quelle der Parameter:
 // ftp.cdc.gov/pub/Health_Statistics/NCHS/growthcharts/WHO-*-Percentiles.csv
-// Je Messgröße drei Reihen [P2,5 | P50 | P97,5], je Reihe die Monate 0–24.
-const ENT_WHO = {
+// Je Messgröße und Monat 0–24 die Parameter [L, M, S]. Daraus ergeben sich
+// Perzentil-Linien (entWhoQ) und das Perzentil einer Messung (entZ).
+const ENT_LMS = {
   f: { // Mädchen
-    w: [
-      [2.41, 3.18, 3.96, 4.56, 5.04, 5.43, 5.76, 6.04, 6.28, 6.5, 6.71, 6.89, 7.08, 7.25, 7.42, 7.59, 7.76, 7.93, 8.1, 8.26, 8.43, 8.59, 8.75, 8.92, 9.08],
-      [3.23, 4.19, 5.13, 5.85, 6.42, 6.9, 7.3, 7.64, 7.95, 8.23, 8.48, 8.72, 8.95, 9.17, 9.39, 9.6, 9.81, 10.02, 10.23, 10.44, 10.65, 10.85, 11.06, 11.27, 11.48],
-      [4.21, 5.45, 6.6, 7.48, 8.19, 8.79, 9.29, 9.73, 10.13, 10.49, 10.83, 11.15, 11.45, 11.74, 12.03, 12.31, 12.58, 12.86, 13.13, 13.4, 13.67, 13.94, 14.21, 14.49, 14.77]
-    ],
-    l: [
-      [45.5, 49.9, 53.1, 55.7, 57.8, 59.7, 61.3, 62.7, 64.1, 65.4, 66.6, 67.8, 69, 70.1, 71.1, 72.1, 73.1, 74.1, 75, 75.9, 76.8, 77.7, 78.5, 79.3, 80.1],
-      [49.1, 53.7, 57.1, 59.8, 62.1, 64, 65.7, 67.3, 68.7, 70.1, 71.5, 72.8, 74, 75.2, 76.4, 77.5, 78.6, 79.7, 80.7, 81.7, 82.7, 83.7, 84.6, 85.5, 86.4],
-      [52.8, 57.5, 61.1, 63.9, 66.3, 68.4, 70.2, 71.8, 73.4, 74.9, 76.3, 77.7, 79.1, 80.4, 81.6, 82.9, 84.1, 85.3, 86.4, 87.5, 88.6, 89.7, 90.7, 91.7, 92.7]
-    ],
-    h: [
-      [31.6, 34.2, 35.9, 37.1, 38.1, 38.9, 39.6, 40.2, 40.8, 41.2, 41.6, 41.9, 42.2, 42.5, 42.7, 43, 43.2, 43.4, 43.5, 43.7, 43.9, 44, 44.2, 44.3, 44.4],
-      [33.9, 36.5, 38.3, 39.5, 40.6, 41.5, 42.2, 42.8, 43.4, 43.8, 44.2, 44.6, 44.9, 45.2, 45.4, 45.7, 45.9, 46.1, 46.2, 46.4, 46.6, 46.7, 46.9, 47, 47.2],
-      [36.2, 38.8, 40.6, 42, 43.1, 44, 44.8, 45.4, 46, 46.5, 46.9, 47.2, 47.6, 47.8, 48.1, 48.3, 48.6, 48.8, 48.9, 49.1, 49.3, 49.5, 49.6, 49.8, 49.9]
-    ]
+    w: [[0.3809, 3.2322, 0.14171], [0.1714, 4.1873, 0.13724], [0.0962, 5.1282, 0.13], [0.0402, 5.8458, 0.12619], [-0.005, 6.4237, 0.12402], [-0.043, 6.8985, 0.12274], [-0.0756, 7.297, 0.12204], [-0.1039, 7.6422, 0.12178], [-0.1288, 7.9487, 0.12181], [-0.1507, 8.2254, 0.12199], [-0.17, 8.48, 0.12223], [-0.1872, 8.7192, 0.12247], [-0.2024, 8.9481, 0.12268], [-0.2158, 9.1699, 0.12283], [-0.2278, 9.387, 0.12294], [-0.2384, 9.6008, 0.12299], [-0.2478, 9.8124, 0.12303], [-0.2562, 10.0226, 0.12306], [-0.2637, 10.2315, 0.12309], [-0.2703, 10.4393, 0.12315], [-0.2762, 10.6464, 0.12323], [-0.2815, 10.8534, 0.12335], [-0.2862, 11.0608, 0.1235], [-0.2903, 11.2688, 0.12369], [-0.2941, 11.4775, 0.1239]],
+    l: [[1, 49.1477, 0.0379], [1, 53.6872, 0.0364], [1, 57.0673, 0.03568], [1, 59.8029, 0.0352], [1, 62.0899, 0.03486], [1, 64.0301, 0.03463], [1, 65.7311, 0.03448], [1, 67.2873, 0.03441], [1, 68.7498, 0.0344], [1, 70.1435, 0.03444], [1, 71.4818, 0.03452], [1, 72.771, 0.03464], [1, 74.015, 0.03479], [1, 75.2176, 0.03496], [1, 76.3817, 0.03514], [1, 77.5099, 0.03534], [1, 78.6055, 0.03555], [1, 79.671, 0.03576], [1, 80.7079, 0.03598], [1, 81.7182, 0.0362], [1, 82.7036, 0.03643], [1, 83.6654, 0.03666], [1, 84.604, 0.03688], [1, 85.5202, 0.03711], [1, 86.4153, 0.03734]],
+    h: [[1, 33.8787, 0.03496], [1, 36.5463, 0.0321], [1, 38.2521, 0.03168], [1, 39.5328, 0.0314], [1, 40.5817, 0.03119], [1, 41.459, 0.03102], [1, 42.1995, 0.03087], [1, 42.829, 0.03075], [1, 43.3671, 0.03063], [1, 43.83, 0.03053], [1, 44.2319, 0.03044], [1, 44.5844, 0.03035], [1, 44.8965, 0.03027], [1, 45.1752, 0.03019], [1, 45.4265, 0.03012], [1, 45.6551, 0.03006], [1, 45.865, 0.02999], [1, 46.0598, 0.02993], [1, 46.2424, 0.02987], [1, 46.4152, 0.02982], [1, 46.5801, 0.02977], [1, 46.7384, 0.02972], [1, 46.8913, 0.02967], [1, 47.0391, 0.02962], [1, 47.1822, 0.02957]]
   },
   m: { // Jungen
-    w: [
-      [2.48, 3.41, 4.34, 5.04, 5.59, 6.02, 6.38, 6.68, 6.94, 7.18, 7.39, 7.59, 7.78, 7.96, 8.13, 8.3, 8.47, 8.63, 8.79, 8.95, 9.11, 9.26, 9.41, 9.57, 9.72],
-      [3.35, 4.47, 5.57, 6.38, 7, 7.51, 7.93, 8.3, 8.62, 8.9, 9.16, 9.41, 9.65, 9.87, 10.1, 10.31, 10.52, 10.73, 10.94, 11.14, 11.35, 11.55, 11.75, 11.95, 12.15],
-      [4.4, 5.77, 7.06, 7.99, 8.71, 9.3, 9.81, 10.25, 10.64, 10.99, 11.32, 11.64, 11.93, 12.22, 12.5, 12.78, 13.05, 13.33, 13.6, 13.86, 14.13, 14.4, 14.67, 14.94, 15.21]
-    ],
-    l: [
-      [46.2, 50.9, 54.5, 57.4, 59.8, 61.8, 63.4, 64.9, 66.3, 67.6, 68.8, 70, 71.1, 72.2, 73.2, 74.2, 75.1, 76.1, 77, 77.8, 78.7, 79.5, 80.3, 81.1, 81.8],
-      [49.9, 54.7, 58.4, 61.4, 63.9, 65.9, 67.6, 69.2, 70.6, 72, 73.3, 74.5, 75.7, 76.9, 78, 79.1, 80.2, 81.2, 82.3, 83.2, 84.2, 85.1, 86, 86.9, 87.8],
-      [53.6, 58.5, 62.3, 65.4, 68, 70, 71.8, 73.4, 74.9, 76.4, 77.8, 79.1, 80.4, 81.7, 82.9, 84.1, 85.3, 86.4, 87.5, 88.6, 89.7, 90.8, 91.8, 92.8, 93.8]
-    ],
-    h: [
-      [32, 35, 36.8, 38.2, 39.3, 40.2, 40.9, 41.6, 42.1, 42.5, 42.9, 43.3, 43.5, 43.8, 44, 44.2, 44.4, 44.6, 44.8, 44.9, 45.1, 45.2, 45.3, 45.5, 45.6],
-      [34.5, 37.3, 39.1, 40.5, 41.6, 42.6, 43.3, 44, 44.5, 45, 45.4, 45.8, 46.1, 46.3, 46.6, 46.8, 47, 47.2, 47.4, 47.5, 47.7, 47.8, 48, 48.1, 48.3],
-      [37, 39.6, 41.4, 42.8, 44, 44.9, 45.7, 46.4, 47, 47.5, 47.9, 48.3, 48.6, 48.9, 49.1, 49.4, 49.6, 49.8, 50, 50.1, 50.3, 50.5, 50.6, 50.8, 50.9]
-    ]
+    w: [[0.3487, 3.3464, 0.14602], [0.2297, 4.4709, 0.13395], [0.197, 5.5675, 0.12385], [0.1738, 6.3762, 0.11727], [0.1553, 7.0023, 0.11316], [0.1395, 7.5105, 0.1108], [0.1257, 7.934, 0.10958], [0.1134, 8.297, 0.10902], [0.1021, 8.6151, 0.10882], [0.0917, 8.9014, 0.10881], [0.082, 9.1649, 0.10891], [0.073, 9.4122, 0.10906], [0.0644, 9.6479, 0.10925], [0.0563, 9.8749, 0.10949], [0.0487, 10.0953, 0.10976], [0.0413, 10.3108, 0.11007], [0.0343, 10.5228, 0.11041], [0.0275, 10.7319, 0.11079], [0.0211, 10.9385, 0.11119], [0.0148, 11.143, 0.11164], [0.0087, 11.3462, 0.11211], [0.0029, 11.5486, 0.11261], [-0.0028, 11.7504, 0.11314], [-0.0083, 11.9514, 0.11369], [-0.0137, 12.1515, 0.11426]],
+    l: [[1, 49.8842, 0.03795], [1, 54.7244, 0.03557], [1, 58.4249, 0.03424], [1, 61.4292, 0.03328], [1, 63.886, 0.03257], [1, 65.9026, 0.03204], [1, 67.6236, 0.03165], [1, 69.1645, 0.03139], [1, 70.5994, 0.03124], [1, 71.9687, 0.03117], [1, 73.2812, 0.03118], [1, 74.5388, 0.03125], [1, 75.7488, 0.03137], [1, 76.9186, 0.03154], [1, 78.0497, 0.03174], [1, 79.1458, 0.03197], [1, 80.2113, 0.03222], [1, 81.2487, 0.0325], [1, 82.2587, 0.03279], [1, 83.2418, 0.0331], [1, 84.1996, 0.03342], [1, 85.1348, 0.03376], [1, 86.0477, 0.0341], [1, 86.941, 0.03445], [1, 87.8161, 0.03479]],
+    h: [[1, 34.4618, 0.03686], [1, 37.2759, 0.03133], [1, 39.1285, 0.02997], [1, 40.5135, 0.02918], [1, 41.6317, 0.02868], [1, 42.5576, 0.02837], [1, 43.3306, 0.02817], [1, 43.9803, 0.02804], [1, 44.53, 0.02796], [1, 44.9998, 0.02792], [1, 45.4051, 0.0279], [1, 45.7573, 0.02789], [1, 46.0661, 0.02789], [1, 46.3395, 0.02789], [1, 46.5844, 0.02791], [1, 46.806, 0.02792], [1, 47.0088, 0.02795], [1, 47.1962, 0.02797], [1, 47.3711, 0.028], [1, 47.5357, 0.02803], [1, 47.6919, 0.02806], [1, 47.8408, 0.0281], [1, 47.9833, 0.02813], [1, 48.1201, 0.02817], [1, 48.2515, 0.02821]]
   }
 };
 // Letzter Monat der Tabelle: darüber hinaus endet das Band, statt geraten
-// weiterzulaufen.
+// weiterzulaufen, und es gibt kein Perzentil.
 const ENT_WHO_MONTHS = 24;
 const ENT_MONTH = 4.345; // Wochen je Monat
 // Schrittweiten der Zeitachse in Wochen, vom Tag bis zum Jahr. Genommen wird
@@ -11054,6 +11041,7 @@ const entState = {
   view: 'wachstum',
   metric: 'w',
   sel: null,          // markierte Messung im Diagramm (Dokument-Id)
+  chartMode: 'val',   // Wachstumsdiagramm: 'val' (Wert) oder 'pct' (Perzentil)
   messung: null,      // offener Dialog „Messung eintragen"
   meilenstein: null,  // offener Dialog „Meilenstein eintragen"
   focusName: false,   // Namensfeld nach dem Öffnen einmal fokussieren
@@ -11089,11 +11077,41 @@ function entMessungReady(md) { return ['w', 'l', 'h'].some((k) => String(md[k]).
 // Ohne Geschlecht im Profil wäre jede Kurve geraten – dann lieber keine.
 function entWho(k) {
   const sex = readProfil().sex;
-  return sex === 'f' || sex === 'm' ? ENT_WHO[sex][k] : null;
+  return sex === 'f' || sex === 'm' ? ENT_LMS[sex][k] : null;
 }
-// Zwischen den Monaten linear; außerhalb 0–24 Monate wird nicht gezeichnet
-// (entGrowthChart begrenzt die Stützstellen), der Rand bleibt also exakt.
-function entWhoAt(arr, wk) { const m = wk / ENT_MONTH; const i = Math.min(arr.length - 2, Math.max(0, Math.floor(m))); return arr[i] + (arr[i + 1] - arr[i]) * (m - i); }
+// Band P2,5–P97,5, im Wert- wie im Perzentil-Diagramm
+const ENT_Z = 1.959964;
+// Perzentil-Diagramm: y-Achse in z (±2,4 ≈ P0,8–P99,2), beschriftet mit
+// Perzentilen. band: liegt auf Bandrand bzw. Medianlinie, keine Gitterlinie.
+const ENT_PCT_ZMAX = 2.4;
+const ENT_PCT_TICKS = [
+  { y: -ENT_Z, label: '2,5', band: true }, { y: -1.0364, label: '15' }, { y: 0, label: '50', band: true },
+  { y: 1.0364, label: '85' }, { y: ENT_Z, label: '97,5', band: true }
+];
+// Perzentile brauchen Geschlecht (Tabelle) und Geburtsdatum (Alter).
+function entPctAvailable(k) { return !!(entWho(k) && entBirth()); }
+// L, M, S zwischen den Monaten linear; außerhalb 0–24 Monate wird nicht
+// gezeichnet (entGrowthChart begrenzt die Stützstellen).
+function entLmsAt(t, wk) {
+  const m = wk / ENT_MONTH, i = Math.min(t.length - 2, Math.max(0, Math.floor(m))), f = m - i;
+  return [0, 1, 2].map((j) => t[i][j] + (t[i + 1][j] - t[i][j]) * f);
+}
+// Wert auf dem z-Perzentil (X = M·(1 + L·S·z)^(1/L)) bzw. z einer Messung.
+function entWhoQ(t, wk, z) {
+  const [L, M, S] = entLmsAt(t, wk);
+  return Math.abs(L) < 1e-9 ? M * Math.exp(S * z) : M * Math.pow(1 + L * S * z, 1 / L);
+}
+function entZ(t, wk, x) {
+  const [L, M, S] = entLmsAt(t, wk);
+  return Math.abs(L) < 1e-9 ? Math.log(x / M) / S : (Math.pow(x / M, L) - 1) / (L * S);
+}
+// Normalverteilung (Abramowitz/Stegun 7.1.26, Fehler < 2·10⁻⁷)
+function entPct(z) {
+  const x = Math.abs(z) / Math.SQRT2, t = 1 / (1 + 0.3275911 * x);
+  const erf = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+  return 50 * (1 + Math.sign(z) * erf);
+}
+function entPctText(p) { return p < 1 ? 'unter P1' : p > 99 ? 'über P99' : 'P' + Math.round(p); }
 // An den Marken steht nur die Zahl; die Einheit hängt an der Schrittweite und
 // steht einmal unter dem Diagramm (wie die Kalenderwoche im Analyse-Bereich).
 function entXLabel(wk, step) {
@@ -11186,10 +11204,20 @@ async function loadEntwicklung() {
   if (currentScreen === 'entwicklung' && !entDialogOpen()) renderEntwicklung();
 }
 
-function entGrowthChart(k) {
+// pct: y-Achse = Perzentil statt Wert (nur mit Geschlecht und Geburtsdatum,
+// siehe entPctAvailable). Beide Diagramme teilen Zeitachse, Band P2,5–P97,5,
+// Messpunkte, Markierung und Antippen.
+function entGrowthChart(k, pct) {
   const M = ENT_METRIC[k];
   const origin = entOrigin();
-  const pts = entState.measurements.filter((m) => m[k] != null).map((m) => ({ wk: entWeeks(m.date, origin), v: m[k], id: m.id, date: m.date })).filter((p) => p.wk >= 0).sort((a, b) => a.wk - b.wk);
+  const who = entWho(k);
+  const whoMax = ENT_WHO_MONTHS * ENT_MONTH;
+  let pts = entState.measurements.filter((m) => m[k] != null).map((m) => ({ wk: entWeeks(m.date, origin), v: m[k], id: m.id, date: m.date })).filter((p) => p.wk >= 0).sort((a, b) => a.wk - b.wk);
+  // Perzentil je Messung – nur mit echtem Geburtsdatum (sonst stimmt das
+  // Alter nicht) und innerhalb der Tabelle.
+  const ageOk = who && entBirth();
+  pts.forEach((p) => { if (ageOk && p.wk <= whoMax) { p.z = entZ(who, p.wk, p.v); p.p = entPct(p.z); } });
+  if (pct) pts = pts.filter((p) => p.z !== undefined);
   // Die Zeitachse reicht von der Geburt bis heute bzw. bis zur jüngsten
   // Messung; eine feste Achse wäre in den ersten Lebenswochen fast leer.
   const axis = entXAxis(Math.max(0, entWeeks(isoDate(new Date()), origin), pts.length ? pts[pts.length - 1].wk : 0));
@@ -11198,50 +11226,83 @@ function entGrowthChart(k) {
   // Stützstellen an den Monatsgrenzen: dazwischen sind die WHO-Kurven gerade,
   // die Randwerte der Achse stecken also sicher in dieser Liste. Reicht die
   // Achse über die Tabelle hinaus, endet das Band bei ENT_WHO_MONTHS.
-  const whoEnd = Math.min(xmax, ENT_WHO_MONTHS * ENT_MONTH);
+  const whoEnd = Math.min(xmax, whoMax);
   const samples = Array.from({ length: ENT_WHO_MONTHS + 1 }, (_, mo) => mo * ENT_MONTH).filter((w) => w < whoEnd).concat([whoEnd]);
-  const who = entWho(k);
-  const seen = pts.map((p) => p.v);
-  if (who) samples.forEach((w) => { seen.push(entWhoAt(who[0], w), entWhoAt(who[2], w)); });
-  // Ohne Geschlecht und ohne Messung gibt es nichts zu skalieren: leerer Rahmen.
-  const yA = seen.length ? entYAxis(Math.min.apply(null, seen), Math.max.apply(null, seen)) : { min: 0, max: 1, ticks: [], dec: 0 };
-  const Y = (v) => 118 - (v - yA.min) / (yA.max - yA.min) * 108;
-  const line = (arr) => samples.map((w, i) => (i ? 'L' : 'M') + X(w).toFixed(1) + ' ' + Y(entWhoAt(arr, w)).toFixed(1)).join(' ');
-  // Für Antippen/Wischen: wo jede Messung in der Zeichnung liegt.
-  entChart = { metric: k, pts: pts.map((p) => ({ id: p.id, date: p.date, v: p.v, x: X(p.wk), y: Y(p.v) })) };
-  let s = '<div><div class="e-chart-wrap"><div class="e-tip" hidden></div><svg class="e-chart" viewBox="0 0 300 142" style="display:block; width:100%; height:auto;" role="img" aria-label="' + M.title + '">';
-  if (who) {
-    const band = line(who[2]) + ' ' + samples.slice().reverse().map((w) => 'L' + X(w).toFixed(1) + ' ' + Y(entWhoAt(who[0], w)).toFixed(1)).join(' ') + ' Z';
-    s += '<path d="' + band + '" fill="var(--accent-soft)"/>';
-    s += '<path d="' + line(who[2]) + '" fill="none" stroke="var(--accent-light)" stroke-width="1"/><path d="' + line(who[0]) + '" fill="none" stroke="var(--accent-light)" stroke-width="1"/>';
+  let Y, val, ticks;
+  if (pct) {
+    // z-Skala statt 0–100: gleiche Abstände je Standardabweichung, sonst
+    // drängten sich die Ränder zusammen, wo Unterschiede zählen. Ausreißer
+    // jenseits von ±ENT_PCT_ZMAX kleben am Rand.
+    Y = (z) => 118 - (Math.max(-ENT_PCT_ZMAX, Math.min(ENT_PCT_ZMAX, z)) + ENT_PCT_ZMAX) / (2 * ENT_PCT_ZMAX) * 108;
+    val = (p) => p.z;
+    ticks = ENT_PCT_TICKS;
+  } else {
+    const seen = pts.map((p) => p.v);
+    if (who) samples.forEach((w) => { seen.push(entWhoQ(who, w, -ENT_Z), entWhoQ(who, w, ENT_Z)); });
+    // Ohne Geschlecht und ohne Messung gibt es nichts zu skalieren: leerer Rahmen.
+    const yA = seen.length ? entYAxis(Math.min.apply(null, seen), Math.max.apply(null, seen)) : { min: 0, max: 1, ticks: [], dec: 0 };
+    Y = (v) => 118 - (v - yA.min) / (yA.max - yA.min) * 108;
+    val = (p) => p.v;
+    ticks = yA.ticks.map((t) => ({ y: t, label: entNum(t, yA.dec) }));
   }
-  yA.ticks.forEach((tick) => {
-    s += '<line x1="28" y1="' + Y(tick).toFixed(1) + '" x2="292" y2="' + Y(tick).toFixed(1) + '" stroke="var(--border)" stroke-dasharray="2 3"/>';
-    s += '<text x="22" y="' + (Y(tick) + 3).toFixed(1) + '" text-anchor="end">' + entNum(tick, yA.dec) + '</text>';
+  // Ein WHO-Perzentil als Linie: im Perzentil-Diagramm waagerecht.
+  const line = (z) => samples.map((w, i) => (i ? 'L' : 'M') + X(w).toFixed(1) + ' ' + Y(pct ? z : entWhoQ(who, w, z)).toFixed(1)).join(' ');
+  // Für Antippen/Wischen: wo jede Messung in der Zeichnung liegt.
+  entChart = { metric: k, pct: !!pct, pts: pts.map((p) => ({ id: p.id, date: p.date, v: p.v, p: p.p, x: X(p.wk), y: Y(val(p)) })) };
+  let s = '<div><div class="e-chart-wrap"><div class="e-tip" hidden></div><svg class="e-chart" viewBox="0 0 300 142" style="display:block; width:100%; height:auto;" role="img" aria-label="' + (pct ? M.label + ' · Perzentil' : M.title) + '">';
+  if (who) {
+    const band = line(ENT_Z) + ' ' + samples.slice().reverse().map((w) => 'L' + X(w).toFixed(1) + ' ' + Y(pct ? -ENT_Z : entWhoQ(who, w, -ENT_Z)).toFixed(1)).join(' ') + ' Z';
+    s += '<path d="' + band + '" fill="var(--accent-soft)"/>';
+    s += '<path d="' + line(ENT_Z) + '" fill="none" stroke="var(--accent-light)" stroke-width="1"/><path d="' + line(-ENT_Z) + '" fill="none" stroke="var(--accent-light)" stroke-width="1"/>';
+  }
+  ticks.forEach((t) => {
+    // Im Perzentil-Diagramm liegen P2,5/P97,5 auf dem Bandrand und P50 auf
+    // der Medianlinie – dort keine eigene Gitterlinie, nur die Zahl.
+    if (!t.band) s += '<line x1="28" y1="' + Y(t.y).toFixed(1) + '" x2="292" y2="' + Y(t.y).toFixed(1) + '" stroke="var(--border)" stroke-dasharray="2 3"/>';
+    s += '<text x="22" y="' + (Y(t.y) + 3).toFixed(1) + '" text-anchor="end">' + t.label + '</text>';
   });
   s += '<line x1="28" y1="118" x2="292" y2="118" stroke="var(--border)"/>';
-  if (who) s += '<path d="' + line(who[1]) + '" fill="none" stroke="var(--accent-light)" stroke-width="1.2" stroke-dasharray="4 3"/>';
+  if (who) s += '<path d="' + line(0) + '" fill="none" stroke="var(--accent-light)" stroke-width="1.2" stroke-dasharray="4 3"/>';
   for (let w = 0; w <= xmax + 1e-6; w += axis.step) {
     const x = X(w);
     s += '<text x="' + x.toFixed(1) + '" y="134" text-anchor="middle">' + entXLabel(w, axis.step) + '</text>';
   }
   if (pts.length) {
-    s += '<path d="' + pts.map((p, i) => (i ? 'L' : 'M') + X(p.wk).toFixed(1) + ' ' + Y(p.v).toFixed(1)).join(' ') + '" fill="none" stroke="var(--accent-strong)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
-    pts.slice(0, -1).forEach((p) => { s += '<circle cx="' + X(p.wk).toFixed(1) + '" cy="' + Y(p.v).toFixed(1) + '" r="3" fill="var(--surface)" stroke="var(--accent-strong)" stroke-width="1.6"/>'; });
+    s += '<path d="' + pts.map((p, i) => (i ? 'L' : 'M') + X(p.wk).toFixed(1) + ' ' + Y(val(p)).toFixed(1)).join(' ') + '" fill="none" stroke="var(--accent-strong)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+    pts.slice(0, -1).forEach((p) => { s += '<circle cx="' + X(p.wk).toFixed(1) + '" cy="' + Y(val(p)).toFixed(1) + '" r="3" fill="var(--surface)" stroke="var(--accent-strong)" stroke-width="1.6"/>'; });
     const last = pts[pts.length - 1];
-    s += '<circle cx="' + X(last.wk).toFixed(1) + '" cy="' + Y(last.v).toFixed(1) + '" r="4.2" fill="var(--accent-strong)"/>';
+    s += '<circle cx="' + X(last.wk).toFixed(1) + '" cy="' + Y(val(last)).toFixed(1) + '" r="4.2" fill="var(--accent-strong)"/>';
     // Die Wertbeschriftung steht links vom Punkt. Sitzt der Punkt nah am
     // linken Rand – etwa eine Messung direkt bei der Geburt –, läge sie über
     // den Zahlen der Werteachse; dann nach rechts kippen.
     const lx = X(last.wk);
     const lRight = lx < 52;
-    s += '<text class="e-endval" x="' + (lx + (lRight ? 6 : -6)).toFixed(1) + '" y="' + (Y(last.v) - 8).toFixed(1) + '" text-anchor="' + (lRight ? 'start' : 'end') + '" style="fill:var(--accent-strong); font-size:11px; font-weight:700;">' + entNum(last.v, M.dec) + '</text>';
+    s += '<text class="e-endval" x="' + (lx + (lRight ? 6 : -6)).toFixed(1) + '" y="' + (Y(val(last)) - 8).toFixed(1) + '" text-anchor="' + (lRight ? 'start' : 'end') + '" style="fill:var(--accent-strong); font-size:11px; font-weight:700;">' + (pct ? entPctText(last.p) : entNum(last.v, M.dec)) + '</text>';
   }
   // Markierung wie im Analyse-Bereich (SEC_MARKER): Linie von oben bis zum
   // Punkt, wird beim Wischen nur verschoben.
   s += '<g class="sc" style="display:none"><line class="sc-line" x1="0" y1="8" x2="0" y2="0" stroke="oklch(27% 0.006 250)" stroke-width="1.4"/>' +
     '<circle class="sc-dot" cx="0" cy="0" r="4" fill="oklch(27% 0.006 250)" stroke="white" stroke-width="2"/></g>';
   return s + '</svg></div><div class="e-axis-unit">' + entXUnit(axis.step) + '</div></div>';
+}
+
+// Perzentil-Ansicht gewählt und für die Messgröße möglich?
+function entPctOn() { return entState.chartMode === 'pct' && entPctAvailable(entState.metric); }
+
+// Kopf der Diagrammkarte (Variante A4 aus dem Mockup): oben Titel und
+// Umschalter „Wert | Perzentil“, darunter die Legende. Ohne Geschlecht oder
+// Geburtsdatum gibt es keine Perzentile – dann einzeilig wie früher.
+function entChartHead(k, hasSex) {
+  const M = ENT_METRIC[k], pct = entPctOn();
+  // Kurzname wie auf der Kachel: „Kopfumfang · Perzentil" passte neben dem
+  // Umschalter auf 375 px nicht.
+  const title = '<span class="e-chart-ttl">' + (pct ? M.cap + ' · Perzentil' : M.title) + '</span>';
+  const legend = '<span class="e-legend"><span><i class="e-lg-line"></i>Messung</span>' +
+    (hasSex ? '<span><i class="e-lg-band"></i>WHO P2,5–P97,5</span>' : '<span>Geschlecht fehlt</span>') + '</span>';
+  if (!entPctAvailable(k)) return '<div class="e-chart-head">' + title + legend + '</div>';
+  const seg = '<span class="e-mode">' + [['val', 'Wert'], ['pct', 'Perzentil']].map(([v, t]) =>
+    '<button class="' + ((v === 'pct') === pct ? 'on' : '') + '" data-ent-act="chartMode" data-v="' + v + '">' + t + '</button>').join('') + '</span>';
+  return '<div class="e-chart-head">' + title + seg + '</div><div style="display:flex;">' + legend + '</div>';
 }
 
 // Markierte Messung (entState.sel = Dokument-Id) ins Diagramm übertragen.
@@ -11263,9 +11324,14 @@ function entApplySel() {
   const birth = entBirth();
   const wk = birth ? Math.max(0, Math.floor(entWeeks(p.date, birth))) : null;
   tip.hidden = false;
-  tip.innerHTML = '<div class="e-tip-v">' + entNum(p.v, M.dec) + ' ' + M.unit + '</div>' +
-    '<div class="e-tip-s">' + new Date(p.date + 'T00:00:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'long' }) +
-    (wk !== null ? ' · mit ' + wk + (wk === 1 ? ' Woche' : ' Wochen') : '') + '</div>';
+  // Perzentil-Diagramm: Perzentil vorn, Wert daneben; im Wert-Diagramm hängt
+  // das Perzentil (wenn bekannt) an der Datumszeile.
+  const value = entNum(p.v, M.dec) + ' ' + M.unit;
+  const when = new Date(p.date + 'T00:00:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'long' }) +
+    (wk !== null ? ' · mit ' + wk + (wk === 1 ? ' Woche' : ' Wochen') : '');
+  tip.innerHTML = entChart.pct
+    ? '<div class="e-tip-v">' + entPctText(p.p) + ' · ' + value + '</div><div class="e-tip-s">' + when + '</div>'
+    : '<div class="e-tip-v">' + value + '</div><div class="e-tip-s">' + when + (p.p !== undefined ? ' · ' + entPctText(p.p) : '') + '</div>';
   positionAnalyseTip(tip, wrap, svgEl, p.x);
 }
 
@@ -11434,10 +11500,7 @@ function renderEntwicklung() {
     }).join('');
     const lastDate = all.length ? ' · ' + new Date(all[0].date + 'T00:00:00').toLocaleDateString('de-DE', { day: 'numeric', month: 'long' }) : '';
     body += '<div style="display:flex; flex-direction:column; gap:10px;"><div class="e-lbl">Letzte Messung' + lastDate + '</div><div class="e-tiles">' + tiles + '</div></div>' +
-      '<div class="e-card" style="padding:16px 18px 12px; display:flex; flex-direction:column; gap:8px;"><div style="display:flex; align-items:baseline; justify-content:space-between; gap:8px;">' +
-        '<span style="font-size:11.5px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;">' + ENT_METRIC[st.metric].title + '</span>' +
-        '<span style="display:flex; gap:8px; font-size:10.5px; color:var(--text-muted); font-weight:600; white-space:nowrap; flex-shrink:0;"><span><i style="display:inline-block; width:10px; height:3px; border-radius:2px; margin-right:4px; vertical-align:2px; background:var(--accent-strong);"></i>Messung</span>' + (hasSex ? '<span><i style="display:inline-block; width:10px; height:8px; border-radius:2px; margin-right:4px; background:var(--accent-soft); box-shadow:inset 0 0 0 1px var(--accent-light);"></i>WHO P2,5–P97,5</span>' : '<span>Geschlecht fehlt</span>') + '</span>' +
-      '</div>' + entGrowthChart(st.metric) + '</div>' +
+      '<div class="e-card" style="padding:16px 18px 12px; display:flex; flex-direction:column; gap:8px;">' + entChartHead(st.metric, hasSex) + entGrowthChart(st.metric, entPctOn()) + '</div>' +
       '<button class="e-save" data-ent-act="openMessung">' + ENT_ICON(ENT_PATHS.plus, 17) + 'Messung eintragen</button>' +
       '<div style="display:flex; flex-direction:column; gap:10px;"><div class="e-lbl">Historie</div>' +
         (hist ? '<div class="e-card" style="padding:16px 14px 16px 18px; display:flex; flex-direction:column;">' + hist + '</div>' : '<div style="font-size:13px; color:var(--text-muted);">Noch keine Messungen eingetragen.</div>') +
@@ -11669,6 +11732,7 @@ entBodyEl.addEventListener('click', (e) => {
   switch (el.dataset.entAct) {
     case 'view': st.view = v; break;
     case 'metric': st.metric = v; break;
+    case 'chartMode': st.chartMode = v; break;
     case 'openMessung': entOpenDialog('messung', { date: isoDate(new Date()), w: '', l: '', h: '', error: '' }); break;
     case 'editMessung': {
       const m = st.measurements.find((x) => x.id === v);

@@ -972,7 +972,8 @@
                 <circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5l3.2 2"/>
               </svg>
               <div style="min-width: 0; flex: 1;">
-                <div style="font-size: 12px; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;">Ende</div>
+                <!-- Ende vor Start heißt Folgetag, wie bei Schlafen (nap-end-nextday). -->
+                <div style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;">Ende<span id="pump-end-nextday" style="display: none; text-transform: none; letter-spacing: 0; background: var(--accent-soft); color: var(--accent-strong); font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; white-space: nowrap;">+1 Tag</span></div>
                 <input id="pump-end" type="time" style="border: none; background: transparent; font-size: 18px; font-weight: 600; color: var(--text); padding: 2px 0 0; outline: none; width: 100%; min-width: 0; text-align: center; font-family: inherit;">
               </div>
             </div>
@@ -1736,7 +1737,7 @@ async function guardWrite(promise) {
 // keine Maske mehr offen ist. Offline oder ohne Datei bleibt alles, wie es ist.
 // Bei jedem Push APP_RELEASE und version.json gemeinsam hochzählen.
 // (APP_VERSION oben bleibt die Fassung, die die Firestore-Regeln prüfen.)
-const APP_RELEASE = 24;
+const APP_RELEASE = 25;
 const RELEASE_RELOAD_KEY = 'bt-release-reload';
 let releaseReloadPending = 0;
 let releaseCheckRunning = false;
@@ -2696,6 +2697,7 @@ const pumpSideErrorEl = document.getElementById('pump-side-error');
 const pumpDateInput = document.getElementById('pump-date');
 const pumpStartInput = document.getElementById('pump-start');
 const pumpEndInput = document.getElementById('pump-end');
+const pumpEndNextDayEl = document.getElementById('pump-end-nextday');
 const pumpTimeError = document.getElementById('pump-time-error');
 const pumpDurDisplay = document.getElementById('pump-dur-display');
 const pumpDurDecBtn = document.getElementById('pump-dur-dec');
@@ -3718,13 +3720,15 @@ pumpSideRightBtn.addEventListener('click', () => togglePumpSide('right'));
 // dauert.
 const PUMP_DUR_STEP = 5;
 
+// Über Mitternacht wie bei Schlafen: Ende vor Start heißt Folgetag.
 function pumpDurationMinutes() {
-  return Math.max(0, parseMinutes(pumpEndInput.value) - parseMinutes(pumpStartInput.value));
+  return napSpanMinutes(pumpStartInput.value, pumpEndInput.value);
 }
 
 function renderPumpDuration() {
   const minutes = pumpDurationMinutes();
   pumpDurDisplay.textContent = minutes > 0 ? minutes + ' Min' : '–';
+  pumpEndNextDayEl.style.display = minutes > 0 && parseMinutes(pumpEndInput.value) < parseMinutes(pumpStartInput.value) ? 'inline' : 'none';
   const ready = minutes > 0 && !!pumpSideValue() && pumpAmountIsValid(pumpAmountInput, pumpAmountErrorEl, false);
   pumpSaveBtn.style.background = ready ? 'var(--accent-strong)' : 'oklch(70% 0.01 70)';
   fuetternPumpUpdateBtn.style.background = ready ? 'var(--accent-strong)' : 'oklch(70% 0.01 70)';
@@ -3739,7 +3743,7 @@ pumpAmountInput.addEventListener('input', () => {
 
 function stepPumpDuration(deltaMin) {
   const startMin = parseMinutes(pumpStartInput.value);
-  const currentMin = Math.max(0, parseMinutes(pumpEndInput.value) - startMin);
+  const currentMin = pumpDurationMinutes();
   const nextMin = Math.max(0, Math.min(23 * 60 + 55, currentMin + deltaMin));
   const endMin = (startMin + nextMin) % 1440;
   pumpEndInput.value = String(Math.floor(endMin / 60)).padStart(2, '0') + ':' + String(endMin % 60).padStart(2, '0');
@@ -3781,8 +3785,19 @@ pumpStartInput.value = pumpDefaultTimes().start;
 pumpEndInput.value = pumpDefaultTimes().end;
 pumpStartInput.addEventListener('input', renderPumpDuration);
 pumpEndInput.addEventListener('input', renderPumpDuration);
-const pumpTimeIsValid = setupPastOnlyDateTimeRange(pumpDateInput, pumpStartInput, pumpEndInput, pumpTimeError);
-[pumpDateInput, pumpStartInput, pumpEndInput].forEach((el) => el.addEventListener('change', () => checkFeedManualOverlap('pump')));
+setupPastOnlyDateTimeRange(pumpDateInput, pumpStartInput, pumpEndInput, pumpTimeError);
+// Nach der Zukunftsprüfung, die Uhrzeiten noch zurücksetzen kann — sonst blieben
+// Dauer und „+1 Tag" auf dem alten Stand.
+[pumpDateInput, pumpStartInput, pumpEndInput].forEach((el) => el.addEventListener('change', renderPumpDuration));
+// Gegen den tatsächlichen Endzeitpunkt prüfen (über Mitternacht am Folgetag),
+// wie napTimeIsValid.
+function pumpTimeIsValid() {
+  if (!pumpDateInput.value || !pumpStartInput.value || !pumpEndInput.value) return false;
+  const start = timeOnDate(new Date(pumpDateInput.value + 'T00:00:00'), pumpStartInput.value);
+  const future = start.getTime() + pumpDurationMinutes() * 60000 > Date.now();
+  pumpTimeError.style.display = future ? 'block' : 'none';
+  return !future;
+}
 
 function pumpEntryIsValid() {
   if (!pumpSideValue()) {
@@ -4988,10 +5003,12 @@ napStartInput.value = formatTime(new Date(Math.max(napTodayMidnight.getTime(), n
 napEndInput.value = formatTime(napDefaultNow);
 napStartInput.addEventListener('input', renderNapDuration);
 napEndInput.addEventListener('input', renderNapDuration);
-// Die Uhrzeit-Auswahl und die Zukunftsprüfung des Datums melden sich per change.
-[napDateInput, napStartInput, napEndInput].forEach((el) => el.addEventListener('change', () => checkNapOverlap()));
 renderNapDuration();
 setupPastOnlyDateTimeRange(napDateInput, napStartInput, napEndInput, napTimeError);
+// Uhrzeit-Auswahl und Datum melden sich per change. Erst nach der
+// Zukunftsprüfung registrieren: sie kann Uhrzeiten zurücksetzen,
+// Dauer und „+1 Tag" müssen den neuen Stand zeigen.
+[napDateInput, napStartInput, napEndInput].forEach((el) => el.addEventListener('change', renderNapDuration));
 // Die Prüfung aus setupPastOnlyDateTimeRange legt beide Uhrzeiten auf das eine
 // Datum. Beim Schlaf über Mitternacht liegt das Ende aber am Folgetag — also
 // gegen den tatsächlichen Endzeitpunkt prüfen.

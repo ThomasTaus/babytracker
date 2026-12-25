@@ -1737,7 +1737,7 @@ async function guardWrite(promise) {
 // keine Maske mehr offen ist. Offline oder ohne Datei bleibt alles, wie es ist.
 // Bei jedem Push APP_RELEASE und version.json gemeinsam hochzählen.
 // (APP_VERSION oben bleibt die Fassung, die die Firestore-Regeln prüfen.)
-const APP_RELEASE = 25;
+const APP_RELEASE = 26;
 const RELEASE_RELOAD_KEY = 'bt-release-reload';
 let releaseReloadPending = 0;
 let releaseCheckRunning = false;
@@ -2590,38 +2590,70 @@ function afterNewEntrySaved(ts, color) {
   showScreen('heute');
 }
 
-// Wires a Datum+Uhrzeit pair (used identically by Füttern and Windeln) so it
-// can never represent a future point in time: the date input's native `max`
-// blocks future days outright; whenever the chosen date is today, the time
-// input's `max` is kept in sync with the current clock and any already-future
-// value gets snapped back down to it. Returns an isValid() check to run at
-// save time too — the authoritative guard, since native `max` attributes are
-// a soft UI hint some browsers don't strictly enforce, and the clock keeps
-// moving between when the field was last touched and when Save is clicked.
-function setupPastOnlyDateTime(dateInput, timeInput, nowBtn, errorEl) {
+// Gemeinsame Zeitlogik der manuellen Masken: nichts darf in der Zukunft liegen.
+// Eine Uhrzeit nach „jetzt" gehört bei Datum heute zum Vortag (23:45 kurz nach
+// Mitternacht) — das Datum springt sichtbar auf gestern, höchstens 12 Stunden
+// zurück, wie beim Timer-Beginn (wireBackdate). Sonst war sie ein Tippfehler:
+// Meldung, der eingegebene Wert bleibt stehen. Ist das Datum gesperrt
+// (Bearbeiten von Heute aus), springt es nicht. Bewusst kein `max` an den
+// Zeitfeldern: nach „jetzt" ist ja eine gültige Eingabe.
+// endInput ist optional; Ende vor Beginn heißt Folgetag (napSpanMinutes).
+function wirePastOnly(dateInput, timeInput, endInput, errorEl) {
+  // Der Tag, von dem aus das Datum automatisch gesprungen ist. Wird die Uhrzeit
+  // danach noch einmal geändert, gilt sie wieder ab diesem Tag.
+  let jumpedFrom = null;
   function today() { return isoDate(new Date()); }
-  function clamp() {
+  function check() {
     dateInput.max = today();
-    if (dateInput.value === today()) {
-      timeInput.max = formatTime(new Date());
-      if (timeInput.value && timeInput.value > timeInput.max) timeInput.value = timeInput.max;
-    } else {
-      timeInput.removeAttribute('max');
+    let future = false;
+    if (dateInput.value && timeInput.value) {
+      const start = timeOnDate(new Date(dateInput.value + 'T00:00:00'), timeInput.value);
+      const span = endInput ? napSpanMinutes(timeInput.value, endInput.value) : 0;
+      future = start.getTime() + span * 60000 > Date.now();
     }
-    errorEl.style.display = 'none';
+    if (future) errorEl.textContent = 'Zeitpunkt liegt in der Zukunft.';
+    errorEl.style.display = future ? 'block' : 'none';
   }
-  dateInput.addEventListener('change', clamp);
-  timeInput.addEventListener('change', clamp);
+  function onTime() {
+    if (jumpedFrom && jumpedFrom === today()) dateInput.value = jumpedFrom;
+    jumpedFrom = null;
+    if (timeInput.value && dateInput.value === today() && !dateInput.disabled) {
+      const now = new Date();
+      const start = timeOnDate(now, timeInput.value);
+      if (start > now) {
+        start.setDate(start.getDate() - 1);
+        if (now - start <= BACKDATE_MAX_MIN * 60000) {
+          jumpedFrom = today();
+          dateInput.value = isoDate(start);
+        }
+      }
+    }
+    check();
+  }
+  function onDate() {
+    jumpedFrom = null;
+    check();
+  }
+  dateInput.addEventListener('change', onDate);
+  timeInput.addEventListener('change', onTime);
+  if (endInput) endInput.addEventListener('change', check);
+  check();
+  return { onDate };
+}
+
+// Datum + eine Uhrzeit (Fläschchen, Brust, Windeln). Liefert die Prüfung fürs
+// Speichern — die Uhr läuft zwischen Eingabe und Speichern ja weiter.
+function setupPastOnlyDateTime(dateInput, timeInput, nowBtn, errorEl) {
+  const wired = wirePastOnly(dateInput, timeInput, null, errorEl);
   // Der Jetzt-Knopf ist optional — die Brust-Karte hat keinen, dort ist der
   // Beginn schon auf "vor 15 Minuten" vorbelegt.
   if (nowBtn) {
     nowBtn.addEventListener('click', () => {
-      dateInput.value = today();
+      dateInput.value = isoDate(new Date());
       timeInput.value = formatTime(new Date());
-      clamp();
+      wired.onDate();
     });
   }
-  clamp();
   return function isValid() {
     if (!dateInput.value || !timeInput.value) return false;
     const chosen = timeOnDate(new Date(dateInput.value + 'T00:00:00'), timeInput.value);
@@ -2629,6 +2661,14 @@ function setupPastOnlyDateTime(dateInput, timeInput, nowBtn, errorEl) {
     errorEl.style.display = future ? 'block' : 'none';
     return !future;
   };
+}
+
+// Dauer-Stepper (Schlafen, Abpumpen): das Ende bleibt bei „jetzt" stehen.
+function capSpanToNow(dateInput, startInput, minutes) {
+  if (!dateInput.value || !startInput.value) return minutes;
+  const start = timeOnDate(new Date(dateInput.value + 'T00:00:00'), startInput.value);
+  const max = Math.floor((Date.now() - start.getTime()) / 60000);
+  return max >= 0 ? Math.min(max, minutes) : minutes;
 }
 
 // --- Füttern screen logic ---
@@ -3744,7 +3784,7 @@ pumpAmountInput.addEventListener('input', () => {
 function stepPumpDuration(deltaMin) {
   const startMin = parseMinutes(pumpStartInput.value);
   const currentMin = pumpDurationMinutes();
-  const nextMin = Math.max(0, Math.min(23 * 60 + 55, currentMin + deltaMin));
+  const nextMin = capSpanToNow(pumpDateInput, pumpStartInput, Math.max(0, Math.min(23 * 60 + 55, currentMin + deltaMin)));
   const endMin = (startMin + nextMin) % 1440;
   pumpEndInput.value = String(Math.floor(endMin / 60)).padStart(2, '0') + ':' + String(endMin % 60).padStart(2, '0');
   pumpEndInput.dispatchEvent(new Event('change', { bubbles: true }));
@@ -3785,9 +3825,9 @@ pumpStartInput.value = pumpDefaultTimes().start;
 pumpEndInput.value = pumpDefaultTimes().end;
 pumpStartInput.addEventListener('input', renderPumpDuration);
 pumpEndInput.addEventListener('input', renderPumpDuration);
-setupPastOnlyDateTimeRange(pumpDateInput, pumpStartInput, pumpEndInput, pumpTimeError);
-// Nach der Zukunftsprüfung, die Uhrzeiten noch zurücksetzen kann — sonst blieben
-// Dauer und „+1 Tag" auf dem alten Stand.
+wirePastOnly(pumpDateInput, pumpStartInput, pumpEndInput, pumpTimeError);
+// Nach wirePastOnly, das das Datum verschieben kann — die Überschneidungs-
+// prüfung braucht den neuen Stand.
 [pumpDateInput, pumpStartInput, pumpEndInput].forEach((el) => el.addEventListener('change', renderPumpDuration));
 // Gegen den tatsächlichen Endzeitpunkt prüfen (über Mitternacht am Folgetag),
 // wie napTimeIsValid.
@@ -4873,39 +4913,6 @@ function exitSchlafenEdit() {
 // (napUpdateBtn, napTimeIsValid, ...) an dieser Stelle im Skript noch nicht
 // deklariert sind.
 
-// Same past-only guarantee as setupPastOnlyDateTime (Füttern/Windeln), but
-// for one date shared by two time fields (Start/Ende) instead of a single
-// time — the Timer nap flow doesn't need this at all, it's inherently
-// real-time and has no date/time inputs of its own.
-function setupPastOnlyDateTimeRange(dateInput, startInput, endInput, errorEl) {
-  function today() { return isoDate(new Date()); }
-  function clamp() {
-    dateInput.max = today();
-    if (dateInput.value === today()) {
-      const nowStr = formatTime(new Date());
-      startInput.max = nowStr;
-      endInput.max = nowStr;
-      if (startInput.value && startInput.value > nowStr) startInput.value = nowStr;
-      if (endInput.value && endInput.value > nowStr) endInput.value = nowStr;
-    } else {
-      startInput.removeAttribute('max');
-      endInput.removeAttribute('max');
-    }
-    errorEl.style.display = 'none';
-  }
-  dateInput.addEventListener('change', clamp);
-  startInput.addEventListener('change', clamp);
-  endInput.addEventListener('change', clamp);
-  clamp();
-  return function isValid() {
-    if (!dateInput.value || !startInput.value || !endInput.value) return false;
-    const base = new Date(dateInput.value + 'T00:00:00');
-    const future = timeOnDate(base, startInput.value).getTime() > Date.now() || timeOnDate(base, endInput.value).getTime() > Date.now();
-    errorEl.style.display = future ? 'block' : 'none';
-    return !future;
-  };
-}
-
 // Nachmittagsschlaf: Timer, manuell über den Knopf unter der Karte
 const napManualPanel = document.getElementById('nap-manual-panel');
 const napTimerPanel = document.getElementById('nap-timer-panel');
@@ -4968,7 +4975,7 @@ function renderNapDuration() {
 function stepNapDuration(deltaMin) {
   const startMin = parseMinutes(napStartInput.value);
   const currentMin = napSpanMinutes(napStartInput.value, napEndInput.value);
-  const nextMin = Math.max(0, Math.min(23 * 60 + 45, currentMin + deltaMin));
+  const nextMin = capSpanToNow(napDateInput, napStartInput, Math.max(0, Math.min(23 * 60 + 45, currentMin + deltaMin)));
   const endMin = (startMin + nextMin) % 1440;
   napEndInput.value = String(Math.floor(endMin / 60)).padStart(2, '0') + ':' + String(endMin % 60).padStart(2, '0');
   napEndInput.dispatchEvent(new Event('change', { bubbles: true }));
@@ -4992,11 +4999,8 @@ function wireHoldRepeat(btn, action) {
 wireHoldRepeat(napDurDecBtn, () => stepNapDuration(-15));
 wireHoldRepeat(napDurIncBtn, () => stepNapDuration(15));
 napDateInput.value = isoDate(new Date());
-// "1 hour ago" must not be allowed to wrap past today's midnight — e.g. at
-// 00:12 it would otherwise compute "23:12", which under napDateInput's
-// default of today reads (via setupPastOnlyDateTimeRange's same-day compare)
-// as 23:12 *today*, i.e. in the future, and gets immediately clamped back
-// down to "now" — silently turning a perfectly good default into Start===Ende.
+// „Vor einer Stunde" nie über Mitternacht zurück: das Datum daneben steht auf
+// heute, um 00:12 hieße „23:12" sonst heute Abend, also Zukunft.
 const napDefaultNow = new Date();
 const napTodayMidnight = new Date(napDefaultNow); napTodayMidnight.setHours(0, 0, 0, 0);
 napStartInput.value = formatTime(new Date(Math.max(napTodayMidnight.getTime(), napDefaultNow.getTime() - 60 * 60000)));
@@ -5004,14 +5008,13 @@ napEndInput.value = formatTime(napDefaultNow);
 napStartInput.addEventListener('input', renderNapDuration);
 napEndInput.addEventListener('input', renderNapDuration);
 renderNapDuration();
-setupPastOnlyDateTimeRange(napDateInput, napStartInput, napEndInput, napTimeError);
-// Uhrzeit-Auswahl und Datum melden sich per change. Erst nach der
-// Zukunftsprüfung registrieren: sie kann Uhrzeiten zurücksetzen,
-// Dauer und „+1 Tag" müssen den neuen Stand zeigen.
+wirePastOnly(napDateInput, napStartInput, napEndInput, napTimeError);
+// Uhrzeit-Auswahl und Datum melden sich per change. Erst nach wirePastOnly
+// registrieren: es kann das Datum verschieben, die Überschneidungsprüfung
+// braucht den neuen Stand.
 [napDateInput, napStartInput, napEndInput].forEach((el) => el.addEventListener('change', renderNapDuration));
-// Die Prüfung aus setupPastOnlyDateTimeRange legt beide Uhrzeiten auf das eine
-// Datum. Beim Schlaf über Mitternacht liegt das Ende aber am Folgetag — also
-// gegen den tatsächlichen Endzeitpunkt prüfen.
+// Beim Schlaf über Mitternacht liegt das Ende am Folgetag — gegen den
+// tatsächlichen Endzeitpunkt prüfen.
 function napManualInterval() {
   if (!napDateInput.value || !napStartInput.value || !napEndInput.value) return null;
   const start = timeOnDate(new Date(napDateInput.value + 'T00:00:00'), napStartInput.value);
